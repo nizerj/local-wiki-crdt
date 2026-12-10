@@ -4,9 +4,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { buildBacklinkGraph } from "./graph.js";
-import { renderMarkdown } from "./markdown.js";
-import { searchNotes } from "./search.js";
-import { syncLwwStores } from "./sync.js";
+import { extractOutline, extractTags, renderMarkdown } from "./markdown.js";
+import { SearchIndex } from "./search.js";
+import { analyzeConflict, diffWords, syncLwwStores } from "./sync.js";
 import { NoteVault } from "./vault.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -44,6 +44,17 @@ function readJsonBody(req) {
   });
 }
 
+function enrichNote(note, graph, existingSlugs) {
+  return {
+    ...note,
+    html: renderMarkdown(note.content, { existingSlugs }),
+    outline: extractOutline(note.content),
+    tags: extractTags(note.content),
+    backlinks: graph.backlinks[note.slug] || [],
+    forwardLinks: graph.forwardLinks[note.slug] || [],
+  };
+}
+
 export function createWikiServer({ vaultDir = DEFAULT_VAULT_DIR, publicDir = PUBLIC_DIR } = {}) {
   const vault = new NoteVault(vaultDir);
 
@@ -55,12 +66,7 @@ export function createWikiServer({ vaultDir = DEFAULT_VAULT_DIR, publicDir = PUB
       const notes = vault.listNotes();
       const graph = buildBacklinkGraph(notes);
       const existingSlugs = new Set(notes.map((n) => n.slug));
-      const enriched = notes.map((n) => ({
-        ...n,
-        html: renderMarkdown(n.content, { existingSlugs }),
-        backlinks: graph.backlinks[n.slug] || [],
-        forwardLinks: graph.forwardLinks[n.slug] || [],
-      }));
+      const enriched = notes.map((n) => enrichNote(n, graph, existingSlugs));
       sendJson(res, 200, { notes: enriched, graph });
       return;
     }
@@ -79,11 +85,7 @@ export function createWikiServer({ vaultDir = DEFAULT_VAULT_DIR, publicDir = PUB
         const existingSlugs = new Set(notes.map((n) => n.slug));
         const graph = buildBacklinkGraph(notes);
         sendJson(res, 200, {
-          note: {
-            ...saved,
-            html: renderMarkdown(saved.content, { existingSlugs }),
-            backlinks: graph.backlinks[saved.slug] || [],
-          },
+          note: enrichNote(saved, graph, existingSlugs),
           graph,
         });
       } catch (err) {
@@ -92,20 +94,118 @@ export function createWikiServer({ vaultDir = DEFAULT_VAULT_DIR, publicDir = PUB
       return;
     }
 
-    if (req.method === "GET" && pathname === "/api/search") {
-      const q = reqUrl.searchParams.get("q") || "";
+    const outlineMatch = pathname.match(/^\/api\/notes\/([^/]+)\/outline$/);
+    if (req.method === "GET" && outlineMatch) {
+      const slug = decodeURIComponent(outlineMatch[1]);
+      const note = vault.getNote(slug);
+      if (!note) {
+        sendJson(res, 404, { error: "Note not found" });
+        return;
+      }
+      sendJson(res, 200, {
+        slug: note.slug,
+        title: note.title,
+        outline: extractOutline(note.content),
+      });
+      return;
+    }
+
+    if (req.method === "POST" && pathname === "/api/outline") {
+      try {
+        const body = await readJsonBody(req);
+        sendJson(res, 200, {
+          outline: extractOutline(body.content || ""),
+        });
+      } catch (err) {
+        sendJson(res, 400, { error: err.message });
+      }
+      return;
+    }
+
+    const noteTagsMatch = pathname.match(/^\/api\/notes\/([^/]+)\/tags$/);
+    if (req.method === "GET" && noteTagsMatch) {
+      const slug = decodeURIComponent(noteTagsMatch[1]);
+      const note = vault.getNote(slug);
+      if (!note) {
+        sendJson(res, 404, { error: "Note not found" });
+        return;
+      }
+      sendJson(res, 200, {
+        slug: note.slug,
+        title: note.title,
+        tags: extractTags(note.content),
+      });
+      return;
+    }
+
+    if (req.method === "GET" && pathname === "/api/tags") {
       const notes = vault.listNotes();
-      sendJson(res, 200, { query: q, results: searchNotes(notes, q) });
+      const tagMap = new Map();
+      for (const note of notes) {
+        for (const tag of extractTags(note.content)) {
+          let list = tagMap.get(tag);
+          if (!list) {
+            list = [];
+            tagMap.set(tag, list);
+          }
+          list.push({ slug: note.slug, title: note.title });
+        }
+      }
+
+      const filterTag = reqUrl.searchParams.get("tag");
+      if (filterTag) {
+        const normalized = filterTag.replace(/^#/, "").toLowerCase();
+        const matchingNotes = tagMap.get(normalized) || [];
+        sendJson(res, 200, {
+          tag: normalized,
+          count: matchingNotes.length,
+          notes: matchingNotes,
+        });
+        return;
+      }
+
+      const tags = Array.from(tagMap.entries())
+        .map(([tag, taggedNotes]) => ({
+          tag,
+          count: taggedNotes.length,
+          notes: taggedNotes,
+        }))
+        .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+
+      sendJson(res, 200, { totalTags: tags.length, tags });
+      return;
+    }
+
+    if (req.method === "GET" && (pathname === "/api/search" || pathname === "/api/search/bm25")) {
+      const q = reqUrl.searchParams.get("q") || "";
+      const tag = reqUrl.searchParams.get("tag") || null;
+      const requireAll = reqUrl.searchParams.get("requireAll") === "true";
+      const limitParam = reqUrl.searchParams.get("limit");
+      const limit = limitParam ? Number(limitParam) : 50;
+
+      const notes = vault.listNotes();
+      const index = new SearchIndex();
+      index.build(notes);
+      const results = index.search(q, { tag, requireAll, limit });
+      sendJson(res, 200, {
+        query: q,
+        engine: "bm25",
+        results,
+        stats: index.getStats(),
+      });
       return;
     }
 
     if (req.method === "POST" && pathname === "/api/render") {
       try {
         const body = await readJsonBody(req);
+        const content = body.content || "";
         const notes = vault.listNotes();
         const existingSlugs = new Set(notes.map((n) => n.slug));
         sendJson(res, 200, {
-          html: renderMarkdown(body.content || "", { existingSlugs }),
+          html: renderMarkdown(content, { existingSlugs }),
+          outline: extractOutline(content),
+          tags: extractTags(content),
         });
       } catch (err) {
         sendJson(res, 400, { error: err.message });
@@ -118,6 +218,33 @@ export function createWikiServer({ vaultDir = DEFAULT_VAULT_DIR, publicDir = PUB
         const body = await readJsonBody(req);
         const result = syncLwwStores(body.clientA || [], body.clientB || []);
         sendJson(res, 200, result);
+      } catch (err) {
+        sendJson(res, 400, { error: err.message });
+      }
+      return;
+    }
+
+    if (req.method === "POST" && pathname === "/api/sync/diff") {
+      try {
+        const body = await readJsonBody(req);
+        const textA = body.textA ?? body.a ?? "";
+        const textB = body.textB ?? body.b ?? "";
+        sendJson(res, 200, diffWords(textA, textB));
+      } catch (err) {
+        sendJson(res, 400, { error: err.message });
+      }
+      return;
+    }
+
+    if (req.method === "POST" && pathname === "/api/sync/analyze") {
+      try {
+        const body = await readJsonBody(req);
+        const analysis = analyzeConflict(
+          body.base ?? "",
+          body.clientA ?? body.noteA ?? "",
+          body.clientB ?? body.noteB ?? ""
+        );
+        sendJson(res, 200, analysis);
       } catch (err) {
         sendJson(res, 400, { error: err.message });
       }
