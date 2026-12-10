@@ -1,0 +1,14 @@
+{
+  "name": "local-wiki-crdt",
+  "version": "0.1.0",
+  "description": "Local-first Markdown note vault, wikilink backlink graph, search, and two-client sync baseline.",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Local Wiki CRDT</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Local Wiki &amp; Sync Workbench</h1>
+      <p class="subtitle">Markdown vault, wikilink backlink graph, and two-client LWW sync baseline</p>
+    </div>
+    <div class="tabs">
+      <button id="tab-wiki" class="tab active">Wiki Editor</button>
+      <button id="tab-sync" class="tab">Two-Client Sync Sim</button>
+    </div>
+  </header>
+
+  <main id="wiki-view" class="wiki-layout">
+    <aside class="sidebar">
+      <div class="sidebar-controls">
+        <input id="search-input" type="search" placeholder="Search notes...">
+        <button id="new-note-btn" class="primary">+ New Note</button>
+      </div>
+      <div id="search-results" class="search-results hidden"></div>
+      <div class="note-count" id="vault-stats"></div>
+      <ul id="note-list" class="note-list"></ul>
+    </aside>
+
+    <section class="editor-pane">
+      <div class="pane-header">
+        <input id="note-title" type="text" placeholder="Note title">
+        <button id="save-note-btn" class="primary">Save Note</button>
+      </div>
+      <textarea id="note-editor" spellcheck="false"></textarea>
+    </section>
+
+    <section class="preview-pane">
+      <div class="pane-header">
+        <span>Rendered Preview</span>
+        <span id="note-meta" class="muted"></span>
+      </div>
+      <article id="note-preview" class="markdown-body"></article>
+      <div class="backlinks-box">
+        <h3>Inbound Backlinks</h3>
+        <ul id="backlinks-list"></ul>
+      </div>
+    </section>
+  </main>
+
+  <section id="sync-view" class="sync-layout hidden">
+    <div class="sync-intro">
+      <p>
+        Simulate concurrent offline edits between <strong>Client A</strong> and <strong>Client B</strong> on the
+        active note. The v0.1 baseline resolves conflicts using Last-Write-Wins (LWW) by timestamp, illustrating
+        why a sequence CRDT (RGA/YATA) is required to preserve concurrent edits.
+      </p>
+      <button id="run-sync-btn" class="primary">Merge with LWW Stub</button>
+    </div>
+    <div class="sync-grid">
+      <div class="sync-card">
+        <h3>Client A (Offline)</h3>
+        <label>Timestamp <input id="sync-ts-a" type="number"></label>
+        <textarea id="sync-text-a"></textarea>
+      </div>
+      <div class="sync-card">
+        <h3>Client B (Offline)</h3>
+        <label>Timestamp <input id="sync-ts-b" type="number"></label>
+        <textarea id="sync-text-b"></textarea>
+      </div>
+      <div class="sync-card">
+        <h3>Merged Result (LWW)</h3>
+        <div id="sync-conflict-status" class="muted"></div>
+        <pre id="sync-merged-out" class="merged-out"></pre>
+      </div>
+    </div>
+  </section>
+
+  <script src="/app.js"></script>
+</body>
+</html>
