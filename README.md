@@ -1,15 +1,15 @@
 # Local Wiki CRDT
 
-A local-first Markdown knowledge base with `[[wikilink]]` backlink graphing, note search, and a two-client sync workbench built on Node 22 with zero external dependencies.
+A local-first Markdown knowledge base with `[[wikilink]]` backlink graphing, BM25 note search, and a two-client sync workbench built on Node 22 with zero external dependencies.
 
-## Implemented Baseline (v0.1)
+## Implemented
 
-- **File-Backed Markdown Vault Store** (`src/vault.js`): Loads, creates, updates, and deletes `.md` notes alongside `.vault-meta.json` revision metadata.
-- **Markdown & Wikilink Renderer** (`src/markdown.js`): Escapes raw HTML and renders headings, ordered/unordered lists, fenced code blocks, inline formatting, blockquotes, links, and `[[wikilinks]]` (with `[[Target|Alias]]` and unresolved-link markers).
-- **Backlink Graph Builder** (`src/graph.js`): Extracts `[[wikilinks]]`, resolves target slugs/titles, builds forward links and inbound backlinks, and identifies orphan and broken links.
-- **Substring Search** (`src/search.js`): Case-insensitive title/body search returning match counts and contextual snippets.
-- **Last-Write-Wins (LWW) Naive Sync Stub** (`src/sync.js`): Simulates two offline clients (`client-a`, `client-b`) replicating notes via `(updatedAt, clientId)` tie-breaking, exposing why concurrent edits overwrite without a sequence CRDT.
-- **Dual-Pane Chrome Wiki & Sync Inspector** (`src/server.js`, `public/`): Markdown editor/preview, backlinks sidebar, live search, and interactive two-client offline edit & LWW merge view.
+- **File-Backed Markdown Vault Store & Note CRUD** (`src/vault.js`, `src/server.js`): Loads, creates, updates, renames, and deletes `.md` notes via `POST /api/notes`, `GET /api/notes/:id`, `PUT /api/notes/:id`, and `DELETE /api/notes/:id` alongside `.vault-meta.json` revision metadata. Renaming a note rewrites inbound `[[wikilinks]]` across the vault and refreshes the backlink graph.
+- **Markdown & Wikilink Renderer** (`src/markdown.js`): Escapes raw HTML and renders GFM pipe tables, task checkboxes, headings with anchors and outline extraction, `#tag` extraction, ordered/unordered lists, fenced code blocks, inline formatting, blockquotes, links, and `[[wikilinks]]` (with `[[Target|Alias]]` and unresolved-link markers).
+- **Backlink Graph Builder & Canvas View** (`src/graph.js`, `public/`): Extracts `[[wikilinks]]`, resolves target slugs/titles, builds forward links and inbound backlinks, identifies orphan and broken links, and renders an interactive force-directed Canvas graph.
+- **BM25 Ranked Search** (`src/search.js`): Field-weighted BM25 ranking with title/tag boosts, tag filtering, and contextual snippets.
+- **Sync Lab & Word-Level Diff** (`src/sync.js`, `public/`): Two side-by-side offline client editors (`client-a`, `client-b`) editing the same note. Reconnect computes an LCS word-level diff (green additions / red removals), runs 3-way conflict analysis, resolves deterministically with the Last-Write-Wins (LWW) `(updatedAt, clientId)` baseline, and records each event in a merge log.
+- **Quick Switcher, Daily Notes & Vault Export** (`public/`, `src/server.js`): `Ctrl+K` fuzzy quick switcher over note titles, one-click Daily Note creation/opening, and full vault export as a single JSON file via `GET /api/export`.
 - **Synthetic 20-Note Vault** (`fixtures/vault/`): Twenty interconnected engineering & architecture notes.
 
 ## Quickstart

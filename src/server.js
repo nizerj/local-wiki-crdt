@@ -21,11 +21,12 @@ const MIME_TYPES = {
   ".json": "application/json; charset=utf-8",
 };
 
-function sendJson(res, status, payload) {
+function sendJson(res, status, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Content-Length": Buffer.byteLength(body),
+    ...extraHeaders,
   });
   res.end(body);
 }
@@ -134,6 +135,100 @@ export function createWikiServer({ vaultDir = DEFAULT_VAULT_DIR, publicDir = PUB
         slug: note.slug,
         title: note.title,
         tags: extractTags(note.content),
+      });
+      return;
+    }
+
+    const noteIdMatch = pathname.match(/^\/api\/notes\/([^/]+)$/);
+    if (noteIdMatch) {
+      const slug = decodeURIComponent(noteIdMatch[1]);
+
+      if (req.method === "GET") {
+        const note = vault.getNote(slug);
+        if (!note) {
+          sendJson(res, 404, { error: "Note not found" });
+          return;
+        }
+        const notes = vault.listNotes();
+        const existingSlugs = new Set(notes.map((n) => n.slug));
+        const graph = buildBacklinkGraph(notes);
+        sendJson(res, 200, {
+          note: enrichNote(note, graph, existingSlugs),
+          graph,
+        });
+        return;
+      }
+
+      if (req.method === "PUT") {
+        try {
+          const body = await readJsonBody(req);
+          const result = vault.renameNote(slug, {
+            newSlug: body.newSlug ?? body.slug,
+            title: body.title,
+            content: body.content,
+            updatedAt: body.updatedAt,
+            clientId: body.clientId || "web-ui",
+            rewriteLinks: body.rewriteLinks !== false,
+          });
+          if (!result) {
+            sendJson(res, 404, { error: "Note not found" });
+            return;
+          }
+          const notes = vault.listNotes();
+          const existingSlugs = new Set(notes.map((n) => n.slug));
+          const graph = buildBacklinkGraph(notes);
+          sendJson(res, 200, {
+            note: enrichNote(result.note, graph, existingSlugs),
+            previousSlug: result.previousSlug,
+            renamed: result.renamed,
+            rewrittenNotes: result.rewrittenNotes,
+            graph,
+          });
+        } catch (err) {
+          sendJson(res, err.statusCode || 400, { error: err.message });
+        }
+        return;
+      }
+
+      if (req.method === "DELETE") {
+        const deleted = vault.deleteNote(slug);
+        if (!deleted) {
+          sendJson(res, 404, { error: "Note not found" });
+          return;
+        }
+        const notes = vault.listNotes();
+        const graph = buildBacklinkGraph(notes);
+        sendJson(res, 200, {
+          deleted: true,
+          slug,
+          graph,
+        });
+        return;
+      }
+    }
+
+    if (req.method === "GET" && (pathname === "/api/export" || pathname === "/api/vault/export")) {
+      const notes = vault.listNotes();
+      const graph = buildBacklinkGraph(notes);
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const exported = {
+        exportedAt: new Date().toISOString(),
+        version: "0.3.0",
+        noteCount: notes.length,
+        notes: notes.map((note) => ({
+          slug: note.slug,
+          title: note.title,
+          content: note.content,
+          updatedAt: note.updatedAt,
+          clientId: note.clientId,
+          revision: note.revision,
+          tags: extractTags(note.content),
+          outline: extractOutline(note.content),
+        })),
+        graph,
+      };
+      sendJson(res, 200, exported, {
+        "Content-Disposition": `attachment; filename="local-wiki-vault-${dateStr}.json"`,
       });
       return;
     }

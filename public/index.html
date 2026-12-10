@@ -7,76 +7,338 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div>
-      <h1>Local Wiki &amp; Sync Workbench</h1>
-      <p class="subtitle">Markdown vault, wikilink backlink graph, and two-client LWW sync baseline</p>
-    </div>
-    <div class="tabs">
-      <button id="tab-wiki" class="tab active">Wiki Editor</button>
-      <button id="tab-sync" class="tab">Two-Client Sync Sim</button>
-    </div>
-  </header>
-
-  <main id="wiki-view" class="wiki-layout">
-    <aside class="sidebar">
-      <div class="sidebar-controls">
-        <input id="search-input" type="search" placeholder="Search notes...">
-        <button id="new-note-btn" class="primary">+ New Note</button>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="toggle-left-sidebar" class="icon-btn" type="button" title="Toggle Explorer Sidebar (Ctrl+B)" aria-label="Toggle Explorer Sidebar" aria-expanded="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+            <line x1="9" y1="3" x2="9" y2="21"></line>
+          </svg>
+        </button>
+        <div class="brand">
+          <div class="brand-title-row">
+            <h1>Local Wiki</h1>
+            <span id="vault-stats" class="stat-pill">Loading...</span>
+          </div>
+          <p class="subtitle">Offline-first Markdown vault, knowledge graph &amp; sync workbench</p>
+        </div>
       </div>
-      <div id="search-results" class="search-results hidden"></div>
-      <div class="note-count" id="vault-stats"></div>
-      <ul id="note-list" class="note-list"></ul>
-    </aside>
 
-    <section class="editor-pane">
-      <div class="pane-header">
-        <input id="note-title" type="text" placeholder="Note title">
-        <button id="save-note-btn" class="primary">Save Note</button>
+      <div class="topbar-right">
+        <button id="quick-switch-btn" class="btn small quick-switch-trigger" type="button" title="Quick Switcher (Ctrl+K)">
+          <span>Jump</span>
+          <kbd>Ctrl+K</kbd>
+        </button>
+        <button id="export-vault-btn" class="btn small" type="button" title="Export entire vault as JSON">Export JSON</button>
+        <nav class="tabs" aria-label="Workspace views">
+          <button id="tab-wiki" class="tab active" type="button">Wiki</button>
+          <button id="tab-graph" class="tab" type="button">Graph</button>
+          <button id="tab-sync" class="tab" type="button">Sync Lab</button>
+        </nav>
+        <button id="toggle-right-inspector" class="icon-btn" type="button" title="Toggle Inspector Panel (Ctrl+I)" aria-label="Toggle Inspector Panel" aria-expanded="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+            <line x1="15" y1="3" x2="15" y2="21"></line>
+          </svg>
+        </button>
       </div>
-      <textarea id="note-editor" spellcheck="false"></textarea>
+    </header>
+
+    <div id="drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+    <div id="toast-banner" class="toast-banner hidden" role="status" aria-live="polite"></div>
+
+    <main id="wiki-view" class="wiki-layout">
+      <!-- Left Collapsible Sidebar: Search, #tag chips, Note Explorer -->
+      <aside id="left-sidebar" class="sidebar left-sidebar" aria-label="Note Explorer">
+        <div class="sidebar-header">
+          <span class="sidebar-heading">Explorer</span>
+          <div class="sidebar-header-actions">
+            <button id="daily-note-btn" class="btn small" type="button" title="Open or create today's daily note">Daily</button>
+            <button id="new-note-btn" class="btn primary small" type="button">+ New</button>
+            <button id="close-left-sidebar" class="icon-btn mobile-only" type="button" aria-label="Close Explorer">&times;</button>
+          </div>
+        </div>
+
+        <div class="search-box">
+          <div class="search-input-wrap">
+            <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input id="search-input" type="search" placeholder="BM25 search notes..." autocomplete="off">
+            <button id="clear-search-btn" class="clear-btn hidden" type="button" title="Clear search" aria-label="Clear search">&times;</button>
+          </div>
+          <div id="search-status" class="search-status hidden"></div>
+          <div id="search-results" class="search-results hidden" role="listbox" aria-label="Search results"></div>
+        </div>
+
+        <div class="tags-section">
+          <div class="section-label-row">
+            <span class="section-label">Tags</span>
+            <button id="clear-tag-btn" class="link-btn hidden" type="button">Reset</button>
+          </div>
+          <div id="tag-chips" class="tag-chips" aria-label="Filter by tag"></div>
+        </div>
+
+        <div class="explorer-section">
+          <div class="section-label-row">
+            <span class="section-label">Notes</span>
+            <span id="filtered-note-count" class="muted-count"></span>
+          </div>
+          <ul id="note-list" class="note-list"></ul>
+        </div>
+      </aside>
+
+      <!-- Center Split Editor & Live Preview -->
+      <section class="center-workspace" aria-label="Markdown Editor and Preview">
+        <div class="workspace-toolbar">
+          <div class="title-group">
+            <input id="note-title" type="text" placeholder="Untitled Note" aria-label="Note title">
+            <span id="note-meta" class="meta-badge">unsaved</span>
+            <span id="dirty-indicator" class="dirty-dot hidden" title="Unsaved changes"></span>
+          </div>
+          <div class="toolbar-actions">
+            <div class="pane-mode-group" role="group" aria-label="Editor layout mode">
+              <button id="mode-split" class="mode-btn active" type="button" data-mode="split">Split</button>
+              <button id="mode-edit" class="mode-btn" type="button" data-mode="edit">Edit</button>
+              <button id="mode-preview" class="mode-btn" type="button" data-mode="preview">Preview</button>
+            </div>
+            <button id="rename-note-btn" class="btn small" type="button" title="Rename note and update backlinks">Rename</button>
+            <button id="delete-note-btn" class="btn small danger-outline" type="button" title="Delete note">Delete</button>
+            <button id="save-note-btn" class="btn primary" type="button">Save</button>
+          </div>
+        </div>
+
+        <div id="rename-bar" class="inline-action-bar hidden" role="region" aria-label="Rename note">
+          <div class="inline-action-fields">
+            <label class="inline-label" for="rename-input">New title</label>
+            <input id="rename-input" class="inline-input" type="text" placeholder="New note title..." autocomplete="off">
+            <label class="inline-check">
+              <input id="rename-rewrite-links" type="checkbox" checked>
+              <span>Update inbound [[wikilinks]]</span>
+            </label>
+          </div>
+          <div class="inline-action-buttons">
+            <span id="rename-error" class="inline-error hidden"></span>
+            <button id="confirm-rename-btn" class="btn primary small" type="button">Apply Rename</button>
+            <button id="cancel-rename-btn" class="btn small" type="button">Cancel</button>
+          </div>
+        </div>
+
+        <div id="delete-bar" class="inline-action-bar danger hidden" role="region" aria-label="Confirm delete note">
+          <span id="delete-prompt-text" class="inline-prompt"></span>
+          <div class="inline-action-buttons">
+            <button id="confirm-delete-btn" class="btn danger small" type="button">Confirm Delete</button>
+            <button id="cancel-delete-btn" class="btn small" type="button">Cancel</button>
+          </div>
+        </div>
+
+        <div id="split-container" class="split-container mode-split">
+          <div class="editor-pane">
+            <div class="subpane-header">
+              <span>Markdown</span>
+              <span id="editor-counts" class="muted">0 chars</span>
+            </div>
+            <textarea id="note-editor" spellcheck="false" placeholder="# Start writing Markdown...&#10;&#10;Use [[wikilinks]] and #tags."></textarea>
+          </div>
+
+          <div class="preview-pane">
+            <div class="subpane-header">
+              <span>Live Preview</span>
+              <span class="muted">GFM · [[wikilinks]] · #tags</span>
+            </div>
+            <article id="note-preview" class="markdown-body"></article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Collapsible Inspector: Outline, Backlinks, Broken Links -->
+      <aside id="right-inspector" class="sidebar right-inspector" aria-label="Note Inspector">
+        <div class="sidebar-header">
+          <span class="sidebar-heading">Inspector</span>
+          <button id="close-right-inspector" class="icon-btn mobile-only" type="button" aria-label="Close Inspector">&times;</button>
+        </div>
+
+        <div class="inspector-scroll">
+          <section class="inspector-card">
+            <div class="inspector-title-row">
+              <h3>Heading Outline</h3>
+              <span id="outline-count" class="count-badge">0</span>
+            </div>
+            <ul id="heading-outline" class="inspector-list outline-list"></ul>
+          </section>
+
+          <section class="inspector-card">
+            <div class="inspector-title-row">
+              <h3>Inbound Backlinks</h3>
+              <span id="backlinks-count" class="count-badge">0</span>
+            </div>
+            <ul id="backlinks-list" class="inspector-list"></ul>
+          </section>
+
+          <section class="inspector-card">
+            <div class="inspector-title-row">
+              <h3>Broken Links</h3>
+              <span id="broken-links-count" class="count-badge danger">0</span>
+            </div>
+            <ul id="broken-links-list" class="inspector-list"></ul>
+          </section>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Knowledge Graph View (HTML5 Canvas) -->
+    <section id="graph-view" class="graph-layout hidden" aria-label="Knowledge Graph">
+      <div class="graph-toolbar">
+        <div class="graph-toolbar-left">
+          <span class="graph-title">Knowledge Graph</span>
+          <span id="graph-summary" class="stat-pill">0 nodes · 0 edges</span>
+        </div>
+        <div class="graph-toolbar-controls">
+          <label class="graph-toggle">
+            <input id="graph-show-broken" type="checkbox" checked>
+            <span>Show broken targets</span>
+          </label>
+          <button id="graph-zoom-in" class="btn small" type="button" title="Zoom In">+</button>
+          <button id="graph-zoom-out" class="btn small" type="button" title="Zoom Out">&minus;</button>
+          <button id="graph-reset-view" class="btn small" type="button">Fit</button>
+          <button id="graph-reheat" class="btn small" type="button">Re-layout</button>
+        </div>
+      </div>
+
+      <div class="graph-stage">
+        <canvas id="graph-canvas"></canvas>
+
+        <div class="graph-legend" aria-hidden="true">
+          <div class="legend-item"><span class="legend-dot node"></span> Note</div>
+          <div class="legend-item"><span class="legend-dot active"></span> Active Note</div>
+          <div class="legend-item"><span class="legend-dot broken"></span> Missing Target</div>
+          <div class="legend-item"><span class="legend-line solid"></span> Wikilink</div>
+          <div class="legend-item"><span class="legend-line dashed"></span> Broken Link</div>
+        </div>
+
+        <div id="graph-node-card" class="graph-node-card hidden">
+          <div class="graph-card-head">
+            <strong id="graph-card-title"></strong>
+            <span id="graph-card-badge" class="count-badge"></span>
+          </div>
+          <div id="graph-card-meta" class="muted"></div>
+          <div class="graph-card-actions">
+            <button id="graph-open-note-btn" class="btn primary small" type="button">Open Note</button>
+            <button id="graph-clear-select-btn" class="btn small" type="button">Clear</button>
+          </div>
+        </div>
+
+        <div class="graph-hint muted">
+          Drag nodes to rearrange &middot; Drag canvas to pan &middot; Scroll to zoom &middot; Hover for 1-hop neighborhood &middot; Double-click to open
+        </div>
+      </div>
     </section>
 
-    <section class="preview-pane">
-      <div class="pane-header">
-        <span>Rendered Preview</span>
-        <span id="note-meta" class="muted"></span>
+    <!-- Two-Client Sync Lab View -->
+    <section id="sync-view" class="sync-layout hidden" aria-label="Two-Client Sync Lab">
+      <div class="sync-intro">
+        <div>
+          <h2>Sync Lab — Offline Client Simulator</h2>
+          <p>
+            Edit the same note independently on two offline clients. Click <strong>Reconnect</strong> to inspect the
+            word-level diff, deterministic Last-Write-Wins (LWW) outcome, and merge log.
+          </p>
+        </div>
+        <div class="sync-intro-actions">
+          <select id="sync-note-select" class="sync-select" aria-label="Select note for Sync Lab"></select>
+          <button id="sync-reset-btn" class="btn small" type="button">Reset Clients</button>
+          <button id="run-sync-btn" class="btn primary" type="button">Reconnect</button>
+        </div>
       </div>
-      <article id="note-preview" class="markdown-body"></article>
-      <div class="backlinks-box">
-        <h3>Inbound Backlinks</h3>
-        <ul id="backlinks-list"></ul>
+
+      <div class="sync-clients-grid">
+        <div class="sync-card">
+          <div class="sync-card-head">
+            <h3>Client A</h3>
+            <span id="sync-status-a" class="sync-pill offline">Offline</span>
+          </div>
+          <div class="field-row">
+            <label class="field-label" for="sync-ts-a">Timestamp (ms)</label>
+            <div class="field-input-group">
+              <input id="sync-ts-a" type="number">
+              <button id="sync-bump-a" class="btn small" type="button" title="Bump timestamp by +100ms">+100ms</button>
+            </div>
+          </div>
+          <textarea id="sync-text-a" spellcheck="false" aria-label="Client A offline content"></textarea>
+        </div>
+
+        <div class="sync-card">
+          <div class="sync-card-head">
+            <h3>Client B</h3>
+            <span id="sync-status-b" class="sync-pill offline">Offline</span>
+          </div>
+          <div class="field-row">
+            <label class="field-label" for="sync-ts-b">Timestamp (ms)</label>
+            <div class="field-input-group">
+              <input id="sync-ts-b" type="number">
+              <button id="sync-bump-b" class="btn small" type="button" title="Bump timestamp by +100ms">+100ms</button>
+            </div>
+          </div>
+          <textarea id="sync-text-b" spellcheck="false" aria-label="Client B offline content"></textarea>
+        </div>
+      </div>
+
+      <div class="sync-results-grid">
+        <div class="sync-card">
+          <div class="sync-card-head">
+            <h3>Word-Level Diff (A &rarr; B)</h3>
+            <span id="sync-diff-stats" class="count-badge">Pending reconnect</span>
+          </div>
+          <div id="sync-diff-out" class="diff-out muted">Click Reconnect to compute word-level additions and removals.</div>
+        </div>
+
+        <div class="sync-card">
+          <div class="sync-card-head">
+            <h3>LWW Merged Result</h3>
+            <button id="sync-apply-lww-btn" class="btn small" type="button" disabled>Apply Winner to Vault</button>
+          </div>
+          <div id="sync-conflict-status" class="sync-status muted">Click Reconnect to compare timestamps and resolve with LWW.</div>
+          <pre id="sync-merged-out" class="merged-out"></pre>
+        </div>
+      </div>
+
+      <div class="sync-card sync-log-card">
+        <div class="sync-card-head">
+          <div class="sync-log-title">
+            <h3>Merge Log</h3>
+            <span id="sync-log-count" class="count-badge">0</span>
+          </div>
+          <button id="sync-clear-log-btn" class="btn small" type="button">Clear Log</button>
+        </div>
+        <ul id="sync-merge-log" class="sync-merge-log">
+          <li class="muted">No reconnect events yet.</li>
+        </ul>
       </div>
     </section>
-  </main>
+  </div>
 
-  <section id="sync-view" class="sync-layout hidden">
-    <div class="sync-intro">
-      <p>
-        Simulate concurrent offline edits between <strong>Client A</strong> and <strong>Client B</strong> on the
-        active note. The v0.1 baseline resolves conflicts using Last-Write-Wins (LWW) by timestamp, illustrating
-        why a sequence CRDT (RGA/YATA) is required to preserve concurrent edits.
-      </p>
-      <button id="run-sync-btn" class="primary">Merge with LWW Stub</button>
-    </div>
-    <div class="sync-grid">
-      <div class="sync-card">
-        <h3>Client A (Offline)</h3>
-        <label>Timestamp <input id="sync-ts-a" type="number"></label>
-        <textarea id="sync-text-a"></textarea>
+  <!-- Ctrl+K Quick Switcher Modal -->
+  <div id="quick-switcher-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="quick-switcher-title">
+    <div class="quick-switcher-dialog">
+      <div class="quick-switcher-head">
+        <span id="quick-switcher-title" class="sr-only">Quick Switcher</span>
+        <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input id="quick-switcher-input" type="text" placeholder="Jump to note by title..." autocomplete="off">
+        <button id="quick-switcher-close" class="icon-btn" type="button" aria-label="Close quick switcher">&times;</button>
       </div>
-      <div class="sync-card">
-        <h3>Client B (Offline)</h3>
-        <label>Timestamp <input id="sync-ts-b" type="number"></label>
-        <textarea id="sync-text-b"></textarea>
-      </div>
-      <div class="sync-card">
-        <h3>Merged Result (LWW)</h3>
-        <div id="sync-conflict-status" class="muted"></div>
-        <pre id="sync-merged-out" class="merged-out"></pre>
+      <ul id="quick-switcher-list" class="quick-switcher-list" role="listbox" aria-label="Matching notes"></ul>
+      <div class="quick-switcher-foot">
+        <span><kbd>&uarr;</kbd><kbd>&darr;</kbd> Navigate</span>
+        <span><kbd>Enter</kbd> Open</span>
+        <span><kbd>Esc</kbd> Close</span>
       </div>
     </div>
-  </section>
+  </div>
 
   <script src="/app.js"></script>
 </body>

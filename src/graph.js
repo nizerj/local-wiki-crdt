@@ -7,7 +7,7 @@ export function extractWikilinks(markdownText) {
   const seen = new Set();
   const src = String(markdownText || "");
   for (const match of src.matchAll(WIKILINK_RE)) {
-    const rawTarget = match[1].split("|")[0].trim();
+    const rawTarget = match[1].split("|")[0].split("#")[0].trim();
     const targetSlug = slugify(rawTarget);
     if (targetSlug && !seen.has(targetSlug)) {
       seen.add(targetSlug);
