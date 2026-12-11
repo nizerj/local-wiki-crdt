@@ -25,15 +25,3 @@ Launch the local web UI (defaults to `http://127.0.0.1:8002`):
 ```bash
 node src/server.js --port 8002
 ```
-
-## Remaining 8+ Hour C2 Roadmap
-
-1. **Spec-Compliant CommonMark Parser**: Full two-phase CommonMark block + inline parser (ATX/Setext headings, nested lists, lazy continuation, emphasis delimiter stack, link reference definitions, autolinks).
-2. **Inverted-Index & BM25 Search Engine**: Tokenized inverted index with incremental updates, phrase/prefix matching, and BM25 field-weighted ranking.
-3. **True Sequence CRDT (RGA / YATA) Sync Engine**: Character- or span-level causal sequence CRDT with Lamport/vector clocks, tombstones, causal delivery buffer, and offline delta replication.
-
-### Done-When Benchmarks
-
-- Markdown parser passes the **official CommonMark specification test suite** (650+ test cases).
-- BM25 inverted-index query latency stays under **50 ms** across **100,000 indexed notes**.
-- Sequence CRDT converges identically with **zero lost concurrent insertions** across **10,000 fuzzed offline concurrent edit conflicts** between peers.
